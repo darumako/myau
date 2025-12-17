@@ -1,0 +1,551 @@
+package com.autopartsstore.gui;
+
+import com.autopartsstore.dao.SupplierDAO;
+import com.autopartsstore.model.Supplier;
+
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.util.List;
+
+public class SuppliersPanel extends JPanel {
+    private JTable suppliersTable;
+    private DefaultTableModel tableModel;
+    private SupplierDAO supplierDAO;
+    private JTextField searchField;
+    private JLabel statusLabel;
+
+    public SuppliersPanel() {
+        supplierDAO = new SupplierDAO();
+        setLayout(new BorderLayout(10, 10));
+        initUI();
+        loadSuppliers();
+    }
+
+    private void initUI() {
+        // Панель поиска и статуса
+        JPanel topPanel = new JPanel(new BorderLayout());
+
+        // Панель поиска
+        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        searchPanel.add(new JLabel("Поиск поставщика:"));
+
+        searchField = new JTextField(20);
+        searchPanel.add(searchField);
+
+        JButton searchButton = new JButton("Найти");
+        searchButton.addActionListener(e -> searchSuppliers());
+        searchPanel.add(searchButton);
+
+        JButton clearButton = new JButton("Очистить");
+        clearButton.addActionListener(e -> {
+            searchField.setText("");
+            loadSuppliers();
+        });
+        searchPanel.add(clearButton);
+
+        topPanel.add(searchPanel, BorderLayout.WEST);
+
+        // Статус
+        statusLabel = new JLabel(" Готов");
+        topPanel.add(statusLabel, BorderLayout.EAST);
+
+        add(topPanel, BorderLayout.NORTH);
+
+        // Таблица поставщиков
+        String[] columns = {"ID", "Название компании", "Контактное лицо",
+                "Телефон", "Email", "Адрес"};
+        tableModel = new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+
+        suppliersTable = new JTable(tableModel);
+        suppliersTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        suppliersTable.setRowHeight(25);
+
+        // Настройка ширины колонок
+        suppliersTable.getColumnModel().getColumn(0).setPreferredWidth(50);   // ID
+        suppliersTable.getColumnModel().getColumn(1).setPreferredWidth(150);  // Название
+        suppliersTable.getColumnModel().getColumn(2).setPreferredWidth(120);  // Контакт
+        suppliersTable.getColumnModel().getColumn(3).setPreferredWidth(100);  // Телефон
+        suppliersTable.getColumnModel().getColumn(4).setPreferredWidth(150);  // Email
+        suppliersTable.getColumnModel().getColumn(5).setPreferredWidth(200);  // Адрес
+
+        JScrollPane scrollPane = new JScrollPane(suppliersTable);
+        scrollPane.setBorder(BorderFactory.createTitledBorder("Список поставщиков"));
+        add(scrollPane, BorderLayout.CENTER);
+
+        // Панель кнопок управления
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        buttonPanel.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5));
+
+        // Кнопка добавления
+        JButton addButton = new JButton("➕ Добавить");
+        addButton.addActionListener(e -> showAddDialog());
+        buttonPanel.add(addButton);
+
+        // Кнопка редактирования
+        JButton editButton = new JButton("✏️ Редактировать");
+        editButton.addActionListener(e -> showEditDialog());
+        buttonPanel.add(editButton);
+
+        // КНОПКА УДАЛЕНИЯ (ГЛАВНАЯ)
+        JButton deleteButton = new JButton("🗑️ УДАЛИТЬ");
+        deleteButton.setForeground(Color.WHITE);
+        deleteButton.setBackground(new Color(220, 80, 80));
+        deleteButton.setFont(new Font("Arial", Font.BOLD, 12));
+        deleteButton.addActionListener(e -> deleteSelectedSupplier());
+        buttonPanel.add(deleteButton);
+
+        // Кнопка обновления
+        JButton refreshButton = new JButton("🔄 Обновить");
+        refreshButton.addActionListener(e -> loadSuppliers());
+        buttonPanel.add(refreshButton);
+
+        // Кнопка информации
+        JButton infoButton = new JButton("ℹ️ Информация");
+        infoButton.addActionListener(e -> showSupplierInfo());
+        buttonPanel.add(infoButton);
+
+        add(buttonPanel, BorderLayout.SOUTH);
+
+        // Контекстное меню для таблицы
+        createContextMenu();
+    }
+
+    private void createContextMenu() {
+        JPopupMenu contextMenu = new JPopupMenu();
+
+        JMenuItem addItem = new JMenuItem("Добавить поставщика");
+        addItem.addActionListener(e -> showAddDialog());
+        contextMenu.add(addItem);
+
+        JMenuItem editItem = new JMenuItem("Редактировать");
+        editItem.addActionListener(e -> showEditDialog());
+        contextMenu.add(editItem);
+
+        JMenuItem deleteItem = new JMenuItem("Удалить");
+        deleteItem.addActionListener(e -> deleteSelectedSupplier());
+        contextMenu.add(deleteItem);
+
+        contextMenu.addSeparator();
+
+        JMenuItem infoItem = new JMenuItem("Подробная информация");
+        infoItem.addActionListener(e -> showSupplierInfo());
+        contextMenu.add(infoItem);
+
+        contextMenu.addSeparator();
+
+        JMenuItem refreshItem = new JMenuItem("Обновить список");
+        refreshItem.addActionListener(e -> loadSuppliers());
+        contextMenu.add(refreshItem);
+
+        suppliersTable.setComponentPopupMenu(contextMenu);
+    }
+
+    private void loadSuppliers() {
+        SwingUtilities.invokeLater(() -> {
+            tableModel.setRowCount(0);
+            statusLabel.setText(" Загрузка...");
+
+            List<Supplier> suppliers = supplierDAO.getAllSuppliers();
+
+            for (Supplier supplier : suppliers) {
+                Object[] row = {
+                        supplier.getSupplierId(),
+                        supplier.getName(),
+                        supplier.getContactPerson() != null ? supplier.getContactPerson() : "Не указано",
+                        supplier.getPhone() != null ? supplier.getPhone() : "Не указан",
+                        supplier.getEmail() != null ? supplier.getEmail() : "Не указан",
+                        supplier.getAddress() != null ? supplier.getAddress() : "Не указан"
+                };
+                tableModel.addRow(row);
+            }
+
+            statusLabel.setText(" Загружено: " + suppliers.size() + " поставщиков");
+        });
+    }
+
+    private void searchSuppliers() {
+        String keyword = searchField.getText().trim();
+        if (keyword.isEmpty()) {
+            loadSuppliers();
+            return;
+        }
+
+        // Простой поиск по таблице (можно заменить на поиск в БД)
+        tableModel.setRowCount(0);
+        List<Supplier> allSuppliers = supplierDAO.getAllSuppliers();
+        int foundCount = 0;
+
+        for (Supplier supplier : allSuppliers) {
+            if (supplier.getName().toLowerCase().contains(keyword.toLowerCase()) ||
+                    (supplier.getContactPerson() != null && supplier.getContactPerson().toLowerCase().contains(keyword.toLowerCase())) ||
+                    (supplier.getEmail() != null && supplier.getEmail().toLowerCase().contains(keyword.toLowerCase()))) {
+
+                foundCount++;
+                Object[] row = {
+                        supplier.getSupplierId(),
+                        supplier.getName(),
+                        supplier.getContactPerson() != null ? supplier.getContactPerson() : "Не указано",
+                        supplier.getPhone() != null ? supplier.getPhone() : "Не указан",
+                        supplier.getEmail() != null ? supplier.getEmail() : "Не указан",
+                        supplier.getAddress() != null ? supplier.getAddress() : "Не указан"
+                };
+                tableModel.addRow(row);
+            }
+        }
+
+        statusLabel.setText(" Найдено: " + foundCount + " поставщиков");
+
+        if (foundCount == 0) {
+            JOptionPane.showMessageDialog(this,
+                    "По запросу '" + keyword + "' ничего не найдено",
+                    "Результаты поиска",
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    private void showAddDialog() {
+        SupplierDialog dialog = new SupplierDialog((Frame) SwingUtilities.getWindowAncestor(this),
+                "Добавить нового поставщика", null);
+        dialog.setVisible(true);
+
+        if (dialog.isSaved()) {
+            loadSuppliers();
+        }
+    }
+
+    private void showEditDialog() {
+        int selectedRow = suppliersTable.getSelectedRow();
+        if (selectedRow == -1) {
+            showNoSelectionError("Выберите поставщика для редактирования");
+            return;
+        }
+
+        int supplierId = (int) tableModel.getValueAt(selectedRow, 0);
+        Supplier supplier = supplierDAO.getSupplierById(supplierId);
+
+        if (supplier != null) {
+            SupplierDialog dialog = new SupplierDialog((Frame) SwingUtilities.getWindowAncestor(this),
+                    "Редактировать поставщика", supplier);
+            dialog.setVisible(true);
+
+            if (dialog.isSaved()) {
+                loadSuppliers();
+            }
+        } else {
+            JOptionPane.showMessageDialog(this,
+                    "Не удалось загрузить данные поставщика",
+                    "Ошибка",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /**
+     * ГЛАВНЫЙ МЕТОД: УДАЛЕНИЕ ВЫБРАННОГО ПОСТАВЩИКА
+     */
+    private void deleteSelectedSupplier() {
+        int selectedRow = suppliersTable.getSelectedRow();
+        if (selectedRow == -1) {
+            showNoSelectionError("Выберите поставщика для удаления");
+            return;
+        }
+
+        // Получаем данные о выбранном поставщике
+        int supplierId = (int) tableModel.getValueAt(selectedRow, 0);
+        String supplierName = (String) tableModel.getValueAt(selectedRow, 1);
+        String contactPerson = (String) tableModel.getValueAt(selectedRow, 2);
+
+        // Диалог подтверждения удаления
+        int confirm = showDeleteConfirmationDialog(supplierName, contactPerson, supplierId);
+
+        if (confirm == JOptionPane.YES_OPTION) {
+            // Пробуем удалить
+            boolean deleted = supplierDAO.deleteSupplier(supplierId);
+
+            if (deleted) {
+                // Удаляем строку из таблицы
+                tableModel.removeRow(selectedRow);
+
+                // Показываем сообщение об успехе
+                JOptionPane.showMessageDialog(this,
+                        "Поставщик успешно удален:\n" +
+                                "ID: " + supplierId + "\n" +
+                                "Название: " + supplierName + "\n" +
+                                "Контакт: " + contactPerson,
+                        "Успешно удалено",
+                        JOptionPane.INFORMATION_MESSAGE);
+
+                statusLabel.setText(" Удален: " + supplierName);
+
+                // Если после удаления таблица пустая, обновляем статус
+                if (tableModel.getRowCount() == 0) {
+                    statusLabel.setText(" Нет поставщиков");
+                }
+
+            } else {
+                // Сообщение об ошибке
+                JOptionPane.showMessageDialog(this,
+                        "Не удалось удалить поставщика.\n" +
+                                "Возможные причины:\n" +
+                                "1. Есть связанные запчасти у этого поставщика\n" +
+                                "2. Ошибка базы данных\n" +
+                                "3. Поставщик не найден",
+                        "Ошибка удаления",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        }
+    }
+
+    private int showDeleteConfirmationDialog(String name, String contact, int id) {
+        // Создаем кастомное диалоговое окно
+        JPanel panel = new JPanel(new BorderLayout(10, 10));
+
+        // Иконка предупреждения
+        JLabel iconLabel = new JLabel();
+        iconLabel.setIcon(UIManager.getIcon("OptionPane.warningIcon"));
+        iconLabel.setHorizontalAlignment(SwingConstants.CENTER);
+
+        // Текст предупреждения
+        JTextArea textArea = new JTextArea(
+                "ВНИМАНИЕ! УДАЛЕНИЕ ПОСТАВЩИКА\n\n" +
+                        "ID: " + id + "\n" +
+                        "Название: " + name + "\n" +
+                        "Контакт: " + contact + "\n\n" +
+                        "Проверьте, что у этого поставщика нет связанных запчастей!\n" +
+                        "Это действие невозможно отменить!"
+        );
+        textArea.setEditable(false);
+        textArea.setBackground(panel.getBackground());
+        textArea.setFont(new Font("Arial", Font.PLAIN, 12));
+
+        panel.add(iconLabel, BorderLayout.WEST);
+        panel.add(textArea, BorderLayout.CENTER);
+
+        return JOptionPane.showConfirmDialog(this,
+                panel,
+                "ПОДТВЕРЖДЕНИЕ УДАЛЕНИЯ ПОСТАВЩИКА",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+    }
+
+    private void showSupplierInfo() {
+        int selectedRow = suppliersTable.getSelectedRow();
+        if (selectedRow == -1) {
+            showNoSelectionError("Выберите поставщика для просмотра информации");
+            return;
+        }
+
+        int supplierId = (int) tableModel.getValueAt(selectedRow, 0);
+        Supplier supplier = supplierDAO.getSupplierById(supplierId);
+
+        if (supplier != null) {
+            String info = String.format(
+                    "=== ИНФОРМАЦИЯ О ПОСТАВЩИКЕ ===\n\n" +
+                            "ID: %d\n" +
+                            "Название компании: %s\n" +
+                            "Контактное лицо: %s\n" +
+                            "Телефон: %s\n" +
+                            "Email: %s\n" +
+                            "Адрес: %s\n\n" +
+                            "============================",
+                    supplier.getSupplierId(),
+                    supplier.getName(),
+                    supplier.getContactPerson() != null ? supplier.getContactPerson() : "Не указано",
+                    supplier.getPhone() != null ? supplier.getPhone() : "Не указан",
+                    supplier.getEmail() != null ? supplier.getEmail() : "Не указан",
+                    supplier.getAddress() != null ? supplier.getAddress() : "Не указан"
+            );
+
+            JTextArea textArea = new JTextArea(info);
+            textArea.setEditable(false);
+            textArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
+
+            JScrollPane scrollPane = new JScrollPane(textArea);
+            scrollPane.setPreferredSize(new Dimension(500, 300));
+
+            JOptionPane.showMessageDialog(this, scrollPane,
+                    "Информация о поставщике",
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
+    private void showNoSelectionError(String message) {
+        JOptionPane.showMessageDialog(this,
+                message,
+                "Не выбран поставщик",
+                JOptionPane.WARNING_MESSAGE);
+    }
+
+    // Внутренний класс для диалога добавления/редактирования поставщиков
+    private class SupplierDialog extends JDialog {
+        private JTextField nameField, contactField, phoneField, emailField, addressField;
+        private JTextArea addressArea;
+        private boolean saved = false;
+        private Supplier supplier; // Для редактирования
+
+        public SupplierDialog(Frame parent, String title, Supplier supplier) {
+            super(parent, title, true);
+            this.supplier = supplier;
+            initDialog();
+        }
+
+        private void initDialog() {
+            setLayout(new BorderLayout(10, 10));
+
+            // Основная панель с полями
+            JPanel fieldsPanel = new JPanel(new GridBagLayout());
+            GridBagConstraints gbc = new GridBagConstraints();
+            gbc.insets = new Insets(5, 5, 5, 5);
+            gbc.fill = GridBagConstraints.HORIZONTAL;
+            gbc.weightx = 1.0;
+
+            // Поля формы
+            nameField = new JTextField(30);
+            contactField = new JTextField(30);
+            phoneField = new JTextField(30);
+            emailField = new JTextField(30);
+            addressArea = new JTextArea(3, 30);
+            JScrollPane addressScroll = new JScrollPane(addressArea);
+
+            // Если редактируем существующего поставщика - заполняем поля
+            if (supplier != null) {
+                nameField.setText(supplier.getName());
+                contactField.setText(supplier.getContactPerson() != null ? supplier.getContactPerson() : "");
+                phoneField.setText(supplier.getPhone() != null ? supplier.getPhone() : "");
+                emailField.setText(supplier.getEmail() != null ? supplier.getEmail() : "");
+                addressArea.setText(supplier.getAddress() != null ? supplier.getAddress() : "");
+            }
+
+            // Расположение полей
+            int row = 0;
+
+            addField(fieldsPanel, gbc, "Название компании *:", nameField, row++);
+            addField(fieldsPanel, gbc, "Контактное лицо:", contactField, row++);
+            addField(fieldsPanel, gbc, "Телефон:", phoneField, row++);
+            addField(fieldsPanel, gbc, "Email:", emailField, row++);
+
+            gbc.gridx = 0;
+            gbc.gridy = row;
+            gbc.gridwidth = 1;
+            fieldsPanel.add(new JLabel("Адрес:"), gbc);
+
+            gbc.gridx = 1;
+            gbc.gridwidth = 2;
+            gbc.fill = GridBagConstraints.BOTH;
+            gbc.weighty = 1.0;
+            fieldsPanel.add(addressScroll, gbc);
+
+            // Панель с кнопками
+            JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+
+            JButton saveButton = new JButton("💾 Сохранить");
+            JButton cancelButton = new JButton("❌ Отмена");
+
+            saveButton.addActionListener(e -> {
+                if (validateInput()) {
+                    saveSupplier();
+                    saved = true;
+                    dispose();
+                }
+            });
+
+            cancelButton.addActionListener(e -> dispose());
+
+            buttonPanel.add(saveButton);
+            buttonPanel.add(cancelButton);
+
+            // Сборка диалога
+            add(fieldsPanel, BorderLayout.CENTER);
+            add(buttonPanel, BorderLayout.SOUTH);
+
+            // Подсказка
+            JLabel hintLabel = new JLabel("* - обязательные поля");
+            hintLabel.setFont(new Font("Arial", Font.ITALIC, 10));
+            hintLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+            add(hintLabel, BorderLayout.NORTH);
+
+            pack();
+            setLocationRelativeTo(getParent());
+            setMinimumSize(new Dimension(500, 350));
+        }
+
+        private void addField(JPanel panel, GridBagConstraints gbc, String label,
+                              JComponent field, int row) {
+            gbc.gridx = 0;
+            gbc.gridy = row;
+            gbc.gridwidth = 1;
+            gbc.fill = GridBagConstraints.HORIZONTAL;
+            gbc.weighty = 0;
+            panel.add(new JLabel(label), gbc);
+
+            gbc.gridx = 1;
+            gbc.gridwidth = 2;
+            panel.add(field, gbc);
+        }
+
+        private boolean validateInput() {
+            if (nameField.getText().trim().isEmpty()) {
+                JOptionPane.showMessageDialog(this,
+                        "Введите название компании",
+                        "Ошибка",
+                        JOptionPane.ERROR_MESSAGE);
+                nameField.requestFocus();
+                return false;
+            }
+
+            // Проверка email (если введен)
+            String email = emailField.getText().trim();
+            if (!email.isEmpty() && !email.matches("^[A-Za-z0-9+_.-]+@(.+)$")) {
+                JOptionPane.showMessageDialog(this,
+                        "Некорректный формат email",
+                        "Ошибка",
+                        JOptionPane.ERROR_MESSAGE);
+                emailField.requestFocus();
+                return false;
+            }
+
+            return true;
+        }
+
+        private void saveSupplier() {
+            Supplier newSupplier = new Supplier();
+            newSupplier.setName(nameField.getText().trim());
+            newSupplier.setContactPerson(contactField.getText().trim());
+            newSupplier.setPhone(phoneField.getText().trim());
+            newSupplier.setEmail(emailField.getText().trim());
+            newSupplier.setAddress(addressArea.getText().trim());
+
+            boolean success;
+
+            if (supplier != null) {
+                // Редактирование существующего
+                newSupplier.setSupplierId(supplier.getSupplierId());
+                success = supplierDAO.updateSupplier(newSupplier);
+            } else {
+                // Добавление нового
+                success = supplierDAO.addSupplier(newSupplier);
+            }
+
+            if (success) {
+                JOptionPane.showMessageDialog(SupplierDialog.this,
+                        "Данные поставщика сохранены",
+                        "Успешно",
+                        JOptionPane.INFORMATION_MESSAGE);
+            } else {
+                JOptionPane.showMessageDialog(SupplierDialog.this,
+                        "Ошибка сохранения данных",
+                        "Ошибка",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        }
+
+        public boolean isSaved() {
+            return saved;
+        }
+    }
+}
