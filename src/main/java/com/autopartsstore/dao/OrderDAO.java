@@ -2,566 +2,382 @@ package com.autopartsstore.dao;
 
 import com.autopartsstore.model.Order;
 import com.autopartsstore.model.OrderDetail;
-import com.autopartsstore.model.Part;
-import com.autopartsstore.model.Customer;
-
+import java.math.BigDecimal;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
-import java.math.BigDecimal;
 
-/**
- * Data Access Object для работы с заказами
- */
 public class OrderDAO {
+    private Connection connection;
 
-    /**
-     * Получить все заказы
-     */
+    public OrderDAO() {
+        try {
+            // Укажите ваши параметры подключения
+            connection = DriverManager.getConnection(
+                    "jdbc:mysql://localhost:3306/auto_parts_store",
+                    "root",  // замените на ваш username
+                    "1234"       // замените на ваш password
+            );
+        } catch (SQLException e) {
+            System.err.println("Ошибка подключения к БД: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    // Метод для получения соединения (добавьте если нужно использовать в других местах)
+    public Connection getConnection() {
+        return connection;
+    }
+
     public List<Order> getAllOrders() {
         List<Order> orders = new ArrayList<>();
-        String sql = "SELECT o.*, c.full_name, c.phone " +
-                "FROM orders o " +
-                "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                "ORDER BY o.order_date DESC";
+        String sql = "SELECT * FROM orders ORDER BY order_date DESC";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+        try (PreparedStatement stmt = connection.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
 
             while (rs.next()) {
                 Order order = mapResultSetToOrder(rs);
-                order.setCustomerName(rs.getString("full_name"));
-                order.setCustomerPhone(rs.getString("phone"));
                 orders.add(order);
             }
-
-            System.out.println("✅ Получено заказов: " + orders.size());
-
         } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения заказов: " + e.getMessage());
+            System.err.println("Ошибка получения всех заказов: " + e.getMessage());
             e.printStackTrace();
         }
-
         return orders;
     }
 
-    /**
-     * Получить заказ по ID
-     */
+    public List<Order> getOrdersByStatus(String status) {
+        List<Order> orders = new ArrayList<>();
+        String sql = "SELECT * FROM orders WHERE status = ? ORDER BY order_date DESC";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setString(1, status);
+            ResultSet rs = stmt.executeQuery();
+
+            while (rs.next()) {
+                Order order = mapResultSetToOrder(rs);
+                orders.add(order);
+            }
+        } catch (SQLException e) {
+            System.err.println("Ошибка получения заказов по статусу: " + e.getMessage());
+            e.printStackTrace();
+        }
+        return orders;
+    }
+
     public Order getOrderById(int orderId) {
-        String sql = "SELECT o.*, c.full_name, c.phone " +
-                "FROM orders o " +
-                "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                "WHERE o.order_id = ?";
+        Order order = null;
+        String sql = "SELECT * FROM orders WHERE order_id = ?";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setInt(1, orderId);
+            ResultSet rs = stmt.executeQuery();
 
-            pstmt.setInt(1, orderId);
-
-            try (ResultSet rs = pstmt.executeQuery()) {
-                if (rs.next()) {
-                    Order order = mapResultSetToOrder(rs);
-                    order.setCustomerName(rs.getString("full_name"));
-                    order.setCustomerPhone(rs.getString("phone"));
-
-                    // Загружаем детали заказа
-                    order.setOrderDetails(getOrderDetails(orderId));
-
-                    return order;
-                }
+            if (rs.next()) {
+                order = mapResultSetToOrder(rs);
+                // Загружаем детали заказа
+                order.setOrderDetails(getOrderDetails(orderId));
             }
-
         } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения заказа: " + e.getMessage());
+            System.err.println("Ошибка получения заказа по ID: " + e.getMessage());
+            e.printStackTrace();
         }
-
-        return null;
+        return order;
     }
 
-    /**
-     * Получить детали заказа
-     */
-    public List<OrderDetail> getOrderDetails(int orderId) {
-        List<OrderDetail> details = new ArrayList<>();
-        String sql = "SELECT od.*, p.name as part_name, p.sku as part_sku " +
-                "FROM order_details od " +
-                "LEFT JOIN parts p ON od.part_id = p.part_id " +
-                "WHERE od.order_id = ?";
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setInt(1, orderId);
-
-            try (ResultSet rs = pstmt.executeQuery()) {
-                while (rs.next()) {
-                    OrderDetail detail = new OrderDetail();
-                    detail.setOrderDetailId(rs.getInt("order_detail_id"));
-                    detail.setOrderId(rs.getInt("order_id"));
-                    detail.setPartId(rs.getInt("part_id"));
-                    detail.setQuantity(rs.getInt("quantity"));
-                    detail.setUnitPrice(rs.getBigDecimal("unit_price"));
-                    detail.setSubtotal(rs.getBigDecimal("subtotal"));
-                    detail.setPartName(rs.getString("part_name"));
-                    detail.setPartSku(rs.getString("part_sku"));
-
-                    details.add(detail);
-                }
-            }
-
-        } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения деталей заказа: " + e.getMessage());
-        }
-
-        return details;
-    }
-
-    /**
-     * Создать новый заказ
-     */
     public int createOrder(Order order, List<OrderDetail> orderDetails) {
-        Connection conn = null;
-        try {
-            conn = DatabaseConnection.getConnection();
-            conn.setAutoCommit(false); // Начинаем транзакцию
+        if (orderDetails == null || orderDetails.isEmpty()) {
+            System.err.println("Нельзя создать заказ без деталей");
+            return -1;
+        }
 
-            // 1. Создаем заказ
-            String orderSql = "INSERT INTO orders (customer_id, total_amount, status, notes) " +
-                    "VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO orders (customer_id, total_amount, status, notes) VALUES (?, ?, ?, ?)";
 
-            int orderId = 0;
+        try (PreparedStatement stmt = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            stmt.setInt(1, order.getCustomerId());
+            stmt.setBigDecimal(2, order.getTotalAmount());
+            stmt.setString(3, order.getStatus());
+            stmt.setString(4, order.getNotes());
 
-            try (PreparedStatement orderStmt = conn.prepareStatement(orderSql, Statement.RETURN_GENERATED_KEYS)) {
-                orderStmt.setInt(1, order.getCustomerId());
-                orderStmt.setBigDecimal(2, order.getTotalAmount());
-                orderStmt.setString(3, order.getStatus());
-                orderStmt.setString(4, order.getNotes());
+            int affectedRows = stmt.executeUpdate();
 
-                orderStmt.executeUpdate();
-
-                // Получаем ID созданного заказа
-                try (ResultSet generatedKeys = orderStmt.getGeneratedKeys()) {
+            if (affectedRows > 0) {
+                try (ResultSet generatedKeys = stmt.getGeneratedKeys()) {
                     if (generatedKeys.next()) {
-                        orderId = generatedKeys.getInt(1);
-                        order.setOrderId(orderId);
+                        int orderId = generatedKeys.getInt(1);
+
+                        // Сохраняем детали заказа
+                        saveOrderDetails(orderId, orderDetails);
+
+                        // Обновляем количество на складе
+                        updateStockQuantities(orderDetails);
+
+                        return orderId;
                     }
                 }
             }
-
-            if (orderId == 0) {
-                throw new SQLException("Не удалось создать заказ, ID не получен");
-            }
-
-            // 2. Добавляем детали заказа
-            String detailSql = "INSERT INTO order_details (order_id, part_id, quantity, unit_price, subtotal) " +
-                    "VALUES (?, ?, ?, ?, ?)";
-
-            try (PreparedStatement detailStmt = conn.prepareStatement(detailSql)) {
-                for (OrderDetail detail : orderDetails) {
-                    detailStmt.setInt(1, orderId);
-                    detailStmt.setInt(2, detail.getPartId());
-                    detailStmt.setInt(3, detail.getQuantity());
-                    detailStmt.setBigDecimal(4, detail.getUnitPrice());
-                    detailStmt.setBigDecimal(5, detail.getSubtotal());
-
-                    detailStmt.addBatch();
-                }
-
-                detailStmt.executeBatch();
-            }
-
-            // 3. Обновляем количество запчастей на складе
-            updateStockQuantities(orderDetails, conn);
-
-            // Коммитим транзакцию
-            conn.commit();
-
-            System.out.println("✅ Заказ создан: ID " + orderId + ", сумма: " + order.getTotalAmount());
-            return orderId;
-
         } catch (SQLException e) {
-            // Откатываем транзакцию при ошибке
-            if (conn != null) {
-                try {
-                    conn.rollback();
-                    System.err.println("❌ Транзакция откачена: " + e.getMessage());
-                } catch (SQLException rollbackEx) {
-                    System.err.println("❌ Ошибка отката: " + rollbackEx.getMessage());
-                }
-            }
-            System.err.println("❌ Ошибка создания заказа: " + e.getMessage());
-            return 0;
-        } finally {
-            if (conn != null) {
-                try {
-                    conn.setAutoCommit(true);
-                    conn.close();
-                } catch (SQLException e) {
-                    System.err.println("❌ Ошибка закрытия соединения: " + e.getMessage());
-                }
-            }
+            System.err.println("Ошибка создания заказа: " + e.getMessage());
+            e.printStackTrace();
         }
+        return -1;
     }
 
-    /**
-     * Обновить статус заказа
-     */
     public boolean updateOrderStatus(int orderId, String status) {
         String sql = "UPDATE orders SET status = ? WHERE order_id = ?";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setString(1, status);
+            stmt.setInt(2, orderId);
 
-            pstmt.setString(1, status);
-            pstmt.setInt(2, orderId);
-
-            int rowsAffected = pstmt.executeUpdate();
-
-            if (rowsAffected > 0) {
-                System.out.println("✅ Статус заказа " + orderId + " обновлен: " + status);
-                return true;
-            } else {
-                System.out.println("⚠️ Заказ с ID " + orderId + " не найден");
-                return false;
-            }
-
+            return stmt.executeUpdate() > 0;
         } catch (SQLException e) {
-            System.err.println("❌ Ошибка обновления статуса: " + e.getMessage());
-            return false;
+            System.err.println("Ошибка обновления статуса заказа: " + e.getMessage());
+            e.printStackTrace();
         }
+        return false;
     }
 
-    /**
-     * Удалить заказ
-     */
     public boolean deleteOrder(int orderId) {
-        // Удаление каскадное благодаря FOREIGN KEY CASCADE
-        String sql = "DELETE FROM orders WHERE order_id = ?";
+        // Сначала удаляем детали заказа
+        String deleteDetails = "DELETE FROM order_details WHERE order_id = ?";
+        String deleteOrder = "DELETE FROM orders WHERE order_id = ?";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+        try {
+            connection.setAutoCommit(false);
 
-            pstmt.setInt(1, orderId);
-            int rowsAffected = pstmt.executeUpdate();
+            try (PreparedStatement stmt1 = connection.prepareStatement(deleteDetails);
+                 PreparedStatement stmt2 = connection.prepareStatement(deleteOrder)) {
 
-            if (rowsAffected > 0) {
-                System.out.println("✅ Заказ с ID " + orderId + " удален");
-                return true;
-            } else {
-                System.out.println("⚠️ Заказ с ID " + orderId + " не найден");
-                return false;
+                stmt1.setInt(1, orderId);
+                stmt1.executeUpdate();
+
+                stmt2.setInt(1, orderId);
+                int affectedRows = stmt2.executeUpdate();
+
+                connection.commit();
+                return affectedRows > 0;
             }
-
         } catch (SQLException e) {
-            System.err.println("❌ Ошибка удаления заказа: " + e.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * Получить заказы по статусу
-     */
-    public List<Order> getOrdersByStatus(String status) {
-        List<Order> orders = new ArrayList<>();
-        String sql = "SELECT o.*, c.full_name, c.phone " +
-                "FROM orders o " +
-                "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                "WHERE o.status = ? " +
-                "ORDER BY o.order_date DESC";
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setString(1, status);
-
-            try (ResultSet rs = pstmt.executeQuery()) {
-                while (rs.next()) {
-                    Order order = mapResultSetToOrder(rs);
-                    order.setCustomerName(rs.getString("full_name"));
-                    order.setCustomerPhone(rs.getString("phone"));
-                    orders.add(order);
-                }
+            try {
+                connection.rollback();
+            } catch (SQLException ex) {
+                System.err.println("Ошибка отката транзакции: " + ex.getMessage());
             }
-
-            System.out.println("✅ Найдено заказов со статусом '" + status + "': " + orders.size());
-
-        } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения заказов по статусу: " + e.getMessage());
-        }
-
-        return orders;
-    }
-
-    /**
-     * Получить заказы клиента
-     */
-    public List<Order> getOrdersByCustomer(int customerId) {
-        List<Order> orders = new ArrayList<>();
-        String sql = "SELECT o.*, c.full_name, c.phone " +
-                "FROM orders o " +
-                "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                "WHERE o.customer_id = ? " +
-                "ORDER BY o.order_date DESC";
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setInt(1, customerId);
-
-            try (ResultSet rs = pstmt.executeQuery()) {
-                while (rs.next()) {
-                    Order order = mapResultSetToOrder(rs);
-                    order.setCustomerName(rs.getString("full_name"));
-                    order.setCustomerPhone(rs.getString("phone"));
-                    orders.add(order);
-                }
+            System.err.println("Ошибка удаления заказа: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException e) {
+                System.err.println("Ошибка установки autoCommit: " + e.getMessage());
             }
-
-        } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения заказов клиента: " + e.getMessage());
         }
-
-        return orders;
+        return false;
     }
 
-    /**
-     * Получить заказы за период
-     */
-    public List<Order> getOrdersByPeriod(java.sql.Date startDate, java.sql.Date endDate) {
-        List<Order> orders = new ArrayList<>();
-        String sql = "SELECT o.*, c.full_name, c.phone " +
-                "FROM orders o " +
-                "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                "WHERE o.order_date BETWEEN ? AND ? " +
-                "ORDER BY o.order_date DESC";
-
-        try (Connection conn = DatabaseConnection.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-
-            pstmt.setDate(1, startDate);
-            pstmt.setDate(2, endDate);
-
-            try (ResultSet rs = pstmt.executeQuery()) {
-                while (rs.next()) {
-                    Order order = mapResultSetToOrder(rs);
-                    order.setCustomerName(rs.getString("full_name"));
-                    order.setCustomerPhone(rs.getString("phone"));
-                    orders.add(order);
-                }
-            }
-
-            System.out.println("✅ Найдено заказов за период: " + orders.size());
-
-        } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения заказов за период: " + e.getMessage());
-        }
-
-        return orders;
-    }
-
-    /**
-     * Обновить количество запчастей на складе
-     */
-    private void updateStockQuantities(List<OrderDetail> orderDetails, Connection conn) throws SQLException {
-        String sql = "UPDATE parts SET quantity_in_stock = quantity_in_stock - ? WHERE part_id = ?";
-
-        try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            for (OrderDetail detail : orderDetails) {
-                pstmt.setInt(1, detail.getQuantity());
-                pstmt.setInt(2, detail.getPartId());
-                pstmt.addBatch();
-            }
-
-            int[] results = pstmt.executeBatch();
-            System.out.println("✅ Обновлено " + results.length + " позиций на складе");
-        }
-    }
-
-    /**
-     * Получить статистику по заказам
-     */
     public String getOrdersStatistics() {
         StringBuilder stats = new StringBuilder();
+        // ЗАМЕНА: убираем text block, используем обычную конкатенацию строк
+        String sql = "SELECT " +
+                "COUNT(*) as total_orders, " +
+                "SUM(total_amount) as total_revenue, " +
+                "AVG(total_amount) as avg_order_value, " +
+                "MIN(order_date) as first_order_date, " +
+                "MAX(order_date) as last_order_date, " +
+                "status, " +
+                "COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_count, " +
+                "COUNT(CASE WHEN status = 'processing' THEN 1 END) as processing_count, " +
+                "COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_count, " +
+                "COUNT(CASE WHEN status = 'cancelled' THEN 1 END) as cancelled_count " +
+                "FROM orders " +
+                "GROUP BY status";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement()) {
+        try (PreparedStatement stmt = connection.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
 
-            // Общее количество заказов
-            ResultSet rs = stmt.executeQuery("SELECT COUNT(*) as total FROM orders");
-            if (rs.next()) {
-                stats.append("Всего заказов: ").append(rs.getInt("total")).append("\n");
-            }
+            stats.append("=== Статистика по заказам ===\n\n");
 
-            // Заказы по статусам
-            rs = stmt.executeQuery(
-                    "SELECT status, COUNT(*) as count, SUM(total_amount) as total " +
-                            "FROM orders GROUP BY status ORDER BY status"
-            );
-
-            stats.append("\nПо статусам:\n");
+            int totalOrders = 0;
             BigDecimal totalRevenue = BigDecimal.ZERO;
 
             while (rs.next()) {
                 String status = rs.getString("status");
-                int count = rs.getInt("count");
-                BigDecimal total = rs.getBigDecimal("total");
+                int pendingCount = rs.getInt("pending_count");
+                int processingCount = rs.getInt("processing_count");
+                int completedCount = rs.getInt("completed_count");
+                int cancelledCount = rs.getInt("cancelled_count");
 
-                if (total != null) {
-                    totalRevenue = totalRevenue.add(total);
+                stats.append("Статус: ").append(status).append("\n");
+                stats.append("  Ожидает: ").append(pendingCount).append("\n");
+                stats.append("  В обработке: ").append(processingCount).append("\n");
+                stats.append("  Завершено: ").append(completedCount).append("\n");
+                stats.append("  Отменено: ").append(cancelledCount).append("\n");
+                stats.append("-------------------------\n");
+
+                // Собираем общую статистику из первой строки
+                if (totalOrders == 0) {
+                    totalOrders = rs.getInt("total_orders");
+                    totalRevenue = rs.getBigDecimal("total_revenue");
+                    BigDecimal avgOrderValue = rs.getBigDecimal("avg_order_value");
+                    Date firstOrderDate = rs.getDate("first_order_date");
+                    Date lastOrderDate = rs.getDate("last_order_date");
+
+                    stats.append("\nОбщая статистика:\n");
+                    stats.append("Всего заказов: ").append(totalOrders).append("\n");
+                    stats.append("Общая выручка: ").append(String.format("%.2f", totalRevenue)).append(" руб.\n");
+                    stats.append("Средний чек: ").append(String.format("%.2f", avgOrderValue)).append(" руб.\n");
+                    if (firstOrderDate != null) {
+                        stats.append("Первый заказ: ").append(firstOrderDate).append("\n");
+                    }
+                    if (lastOrderDate != null) {
+                        stats.append("Последний заказ: ").append(lastOrderDate).append("\n");
+                    }
+                    stats.append("=========================\n\n");
                 }
-
-                stats.append("  ").append(getStatusRu(status))
-                        .append(": ").append(count)
-                        .append(" заказов")
-                        .append(total != null ? String.format(" (%.2f руб.)", total) : "")
-                        .append("\n");
             }
 
-            // Общая выручка
-            stats.append("\nОбщая выручка: ").append(String.format("%.2f", totalRevenue)).append(" руб.\n");
-
-            // Средний чек
-            rs = stmt.executeQuery("SELECT AVG(total_amount) as avg_check FROM orders");
-            if (rs.next()) {
-                double avg = rs.getDouble("avg_check");
-                if (!rs.wasNull()) {
-                    stats.append("Средний чек: ").append(String.format("%.2f", avg)).append(" руб.\n");
-                }
-            }
-
-            // Заказы сегодня
-            rs = stmt.executeQuery(
-                    "SELECT COUNT(*) as today_orders, SUM(total_amount) as today_total " +
-                            "FROM orders WHERE DATE(order_date) = CURDATE()"
-            );
-            if (rs.next()) {
-                int todayCount = rs.getInt("today_orders");
-                BigDecimal todayTotal = rs.getBigDecimal("today_total");
-
-                stats.append("\nСегодня: ").append(todayCount).append(" заказов");
-                if (todayTotal != null) {
-                    stats.append(" на ").append(String.format("%.2f", todayTotal)).append(" руб.");
-                }
-                stats.append("\n");
-            }
-
-            // Самый дорогой заказ
-            rs = stmt.executeQuery(
-                    "SELECT o.order_id, o.total_amount, c.full_name " +
-                            "FROM orders o " +
-                            "LEFT JOIN customers c ON o.customer_id = c.customer_id " +
-                            "ORDER BY o.total_amount DESC LIMIT 1"
-            );
-            if (rs.next()) {
-                stats.append("Самый дорогой заказ: #").append(rs.getInt("order_id"))
-                        .append(" - ").append(String.format("%.2f", rs.getBigDecimal("total_amount")))
-                        .append(" руб. (").append(rs.getString("full_name")).append(")\n");
+            if (totalOrders == 0) {
+                stats.append("Нет данных о заказах\n");
             }
 
         } catch (SQLException e) {
             stats.append("Ошибка получения статистики: ").append(e.getMessage());
+            System.err.println("Ошибка получения статистики: " + e.getMessage());
+            e.printStackTrace();
         }
-
         return stats.toString();
     }
 
-    /**
-     * Получить топ клиентов по сумме заказов
-     */
-    public List<Customer> getTopCustomers() {
-        List<Customer> customers = new ArrayList<>();
-        String sql = "SELECT c.*, COUNT(o.order_id) as order_count, SUM(o.total_amount) as total_spent " +
-                "FROM customers c " +
-                "LEFT JOIN orders o ON c.customer_id = o.customer_id " +
-                "GROUP BY c.customer_id " +
-                "HAVING order_count > 0 " +
-                "ORDER BY total_spent DESC LIMIT 10";
+    private List<OrderDetail> getOrderDetails(int orderId) {
+        List<OrderDetail> details = new ArrayList<>();
+        // Упрощенный запрос без order_detail_id
+        String sql = "SELECT " +
+                "od.order_id, " +
+                "od.part_id, " +
+                "od.quantity, " +
+                "od.unit_price, " +
+                "od.subtotal, " +
+                "p.name as part_name, " +
+                "p.sku " +
+                "FROM order_details od " +
+                "JOIN parts p ON od.part_id = p.part_id " +
+                "WHERE od.order_id = ?";
 
-        try (Connection conn = DatabaseConnection.getConnection();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setInt(1, orderId);
+            ResultSet rs = stmt.executeQuery();
 
             while (rs.next()) {
-                Customer customer = new Customer();
-                customer.setCustomerId(rs.getInt("customer_id"));
-                customer.setFullName(rs.getString("full_name"));
-                customer.setPhone(rs.getString("phone"));
-                customer.setEmail(rs.getString("email"));
-                customer.setAddress(rs.getString("address"));
-                customer.setDiscount(rs.getBigDecimal("discount"));
-                customer.setTotalOrders(rs.getInt("order_count"));
-                customer.setTotalSpent(rs.getBigDecimal("total_spent"));
+                OrderDetail detail = new OrderDetail();
 
-                customers.add(customer);
+                // Не устанавливаем order_detail_id, оставляем 0
+                detail.setOrderId(rs.getInt("order_id"));
+                detail.setPartId(rs.getInt("part_id"));
+                detail.setQuantity(rs.getInt("quantity"));
+                detail.setUnitPrice(rs.getBigDecimal("unit_price"));
+                detail.setSubtotal(rs.getBigDecimal("subtotal"));
+                detail.setPartName(rs.getString("part_name"));
+                detail.setPartSku(rs.getString("sku"));
+
+                details.add(detail);
             }
-
-            System.out.println("✅ Найдено топ клиентов: " + customers.size());
-
         } catch (SQLException e) {
-            System.err.println("❌ Ошибка получения топ клиентов: " + e.getMessage());
+            System.err.println("Ошибка получения деталей заказа: " + e.getMessage());
+            e.printStackTrace();
         }
-
-        return customers;
+        return details;
     }
 
-    // =========== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ ===========
+    private void saveOrderDetails(int orderId, List<OrderDetail> details) throws SQLException {
+        String sql = "INSERT INTO order_details (order_id, part_id, quantity, unit_price, subtotal) VALUES (?, ?, ?, ?, ?)";
 
-    /**
-     * Преобразовать ResultSet в объект Order
-     */
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            for (OrderDetail detail : details) {
+                // Рассчитываем subtotal если не задан
+                BigDecimal subtotal = detail.getSubtotal();
+                if (subtotal == null) {
+                    subtotal = detail.getUnitPrice().multiply(BigDecimal.valueOf(detail.getQuantity()));
+                }
+
+                stmt.setInt(1, orderId);
+                stmt.setInt(2, detail.getPartId());
+                stmt.setInt(3, detail.getQuantity());
+                stmt.setBigDecimal(4, detail.getUnitPrice());
+                stmt.setBigDecimal(5, subtotal);
+                stmt.addBatch();
+            }
+            stmt.executeBatch();
+        }
+    }
+
+    private void updateStockQuantities(List<OrderDetail> details) throws SQLException {
+        String sql = "UPDATE parts SET quantity_in_stock = quantity_in_stock - ? WHERE part_id = ?";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            for (OrderDetail detail : details) {
+                stmt.setInt(1, detail.getQuantity());
+                stmt.setInt(2, detail.getPartId());
+                stmt.addBatch();
+            }
+            stmt.executeBatch();
+        }
+    }
+
     private Order mapResultSetToOrder(ResultSet rs) throws SQLException {
         Order order = new Order();
         order.setOrderId(rs.getInt("order_id"));
         order.setCustomerId(rs.getInt("customer_id"));
-        order.setOrderDate(rs.getTimestamp("order_date"));
+        order.setOrderDate(rs.getDate("order_date"));
         order.setTotalAmount(rs.getBigDecimal("total_amount"));
         order.setStatus(rs.getString("status"));
         order.setNotes(rs.getString("notes"));
         return order;
     }
 
-    /**
-     * Получить статус на русском
-     */
-    private String getStatusRu(String status) {
-        switch (status.toLowerCase()) {
-            case "pending": return "Ожидает";
-            case "processing": return "В обработке";
-            case "completed": return "Завершен";
-            case "cancelled": return "Отменен";
-            default: return status;
+    // Метод для закрытия соединения (добавьте в главный класс при завершении приложения)
+    public void closeConnection() {
+        if (connection != null) {
+            try {
+                connection.close();
+                System.out.println("Соединение с БД закрыто");
+            } catch (SQLException e) {
+                System.err.println("Ошибка закрытия соединения: " + e.getMessage());
+            }
         }
     }
 
-    /**
-     * Тестовый метод
-     */
-    public static void main(String[] args) {
-        System.out.println("=== ТЕСТ OrderDAO ===\n");
+    // Вспомогательный метод для получения имени клиента (можно добавить JOIN в запросы)
+    public String getCustomerName(int customerId) {
+        String sql = "SELECT full_name FROM customers WHERE customer_id = ?";
 
-        OrderDAO orderDAO = new OrderDAO();
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setInt(1, customerId);
+            ResultSet rs = stmt.executeQuery();
 
-        // 1. Получить все заказы
-        System.out.println("1. Получение всех заказов:");
-        List<Order> orders = orderDAO.getAllOrders();
-        System.out.println("   Найдено: " + orders.size() + " заказов");
+            if (rs.next()) {
+                return rs.getString("full_name");
+            }
+        } catch (SQLException e) {
+            System.err.println("Ошибка получения имени клиента: " + e.getMessage());
+        }
+        return "Клиент #" + customerId;
+    }
 
-        // 2. Статистика
-        System.out.println("\n2. Статистика по заказам:");
-        System.out.println(orderDAO.getOrdersStatistics());
+    public String getCustomerPhone(int customerId) {
+        String sql = "SELECT phone FROM customers WHERE customer_id = ?";
 
-        // 3. Заказы по статусу
-        System.out.println("\n3. Заказы со статусом 'pending':");
-        List<Order> pendingOrders = orderDAO.getOrdersByStatus("pending");
-        System.out.println("   Найдено: " + pendingOrders.size() + " заказов");
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setInt(1, customerId);
+            ResultSet rs = stmt.executeQuery();
 
-        // 4. Топ клиенты
-        System.out.println("\n4. Топ клиенты:");
-        List<Customer> topCustomers = orderDAO.getTopCustomers();
-        System.out.println("   Найдено: " + topCustomers.size() + " клиентов");
-
-        System.out.println("\n=== ТЕСТ ЗАВЕРШЕН ===");
+            if (rs.next()) {
+                return rs.getString("phone");
+            }
+        } catch (SQLException e) {
+            System.err.println("Ошибка получения телефона клиента: " + e.getMessage());
+        }
+        return "Не указан";
     }
 }

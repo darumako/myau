@@ -2,390 +2,354 @@ package com.autopartsstore.gui;
 
 import com.autopartsstore.dao.PartDAO;
 import com.autopartsstore.model.Part;
-
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.math.BigDecimal;
-import java.util.List;
 
 public class PartsPanel extends JPanel {
+    private PartDAO partDAO;
     private JTable partsTable;
     private DefaultTableModel tableModel;
-    private PartDAO partDAO;
     private JTextField searchField;
 
     public PartsPanel() {
         partDAO = new PartDAO();
-        setLayout(new BorderLayout(10, 10));
-        initUI();
+        initializeUI();
         loadParts();
     }
 
-    private void initUI() {
+    private void initializeUI() {
+        setLayout(new BorderLayout());
+        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
         // Панель поиска
         JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        searchPanel.add(new JLabel("Поиск:"));
-
         searchField = new JTextField(20);
-        searchPanel.add(searchField);
-
-        JButton searchButton = new JButton("Найти");
+        JButton searchButton = new JButton("Поиск");
         searchButton.addActionListener(e -> searchParts());
-        searchPanel.add(searchButton);
-
         JButton clearButton = new JButton("Сброс");
         clearButton.addActionListener(e -> {
             searchField.setText("");
             loadParts();
         });
+
+        searchPanel.add(new JLabel("Поиск:"));
+        searchPanel.add(searchField);
+        searchPanel.add(searchButton);
         searchPanel.add(clearButton);
 
-        add(searchPanel, BorderLayout.NORTH);
-
-        // Таблица с данными
-        String[] columns = {"ID", "Артикул", "Название", "Цена покупки", "Цена продажи",
-                "Количество", "Мин. запас", "Место"};
-        tableModel = new DefaultTableModel(columns, 0) {
+        // Таблица с запчастями
+        String[] columnNames = {"ID", "Артикул", "Название", "Цена покупки", "Цена продажи", "Остаток", "Мин. запас", "Место"};
+        tableModel = new DefaultTableModel(columnNames, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
-                return false; // Таблица не редактируемая напрямую
+                return false;
+            }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                switch (columnIndex) {
+                    case 0: return Integer.class; // ID
+                    case 3: return BigDecimal.class; // Цена покупки
+                    case 4: return BigDecimal.class; // Цена продажи
+                    case 5: return Integer.class; // Остаток
+                    case 6: return Integer.class; // Мин. запас
+                    default: return String.class;
+                }
             }
         };
 
         partsTable = new JTable(tableModel);
-        partsTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        partsTable.getColumnModel().getColumn(0).setPreferredWidth(50);   // ID
-        partsTable.getColumnModel().getColumn(1).setPreferredWidth(100);  // Артикул
-        partsTable.getColumnModel().getColumn(2).setPreferredWidth(200);  // Название
-        partsTable.getColumnModel().getColumn(3).setPreferredWidth(100);  // Цена покупки
-        partsTable.getColumnModel().getColumn(4).setPreferredWidth(100);  // Цена продажи
-        partsTable.getColumnModel().getColumn(5).setPreferredWidth(80);   // Количество
-        partsTable.getColumnModel().getColumn(6).setPreferredWidth(80);   // Мин. запас
-        partsTable.getColumnModel().getColumn(7).setPreferredWidth(80);   // Место
-
+        partsTable.setRowHeight(25);
         JScrollPane scrollPane = new JScrollPane(partsTable);
-        add(scrollPane, BorderLayout.CENTER);
 
-        // Панель кнопок
+        // Панель с кнопками
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 
         JButton addButton = new JButton("Добавить");
-        addButton.addActionListener(e -> showAddDialog());
-        buttonPanel.add(addButton);
+        addButton.addActionListener(e -> showAddPartDialog());
 
         JButton editButton = new JButton("Редактировать");
-        editButton.addActionListener(e -> showEditDialog());
-        buttonPanel.add(editButton);
+        editButton.addActionListener(e -> editSelectedPart());
 
         JButton deleteButton = new JButton("Удалить");
-        deleteButton.addActionListener(e -> deletePart());
-        buttonPanel.add(deleteButton);
+        deleteButton.addActionListener(e -> deleteSelectedPart());
+
+        // НОВАЯ КНОПКА: Статистика запчасти
+        JButton statsButton = new JButton("Статистика запчасти");
+        statsButton.addActionListener(e -> {
+            int selectedRow = partsTable.getSelectedRow();
+            if (selectedRow >= 0) {
+                int partId = (int) tableModel.getValueAt(selectedRow, 0);
+                showPartStatistics(partId);
+            } else {
+                JOptionPane.showMessageDialog(this,
+                        "Выберите запчасть для просмотра статистики",
+                        "Внимание",
+                        JOptionPane.WARNING_MESSAGE);
+            }
+        });
 
         JButton refreshButton = new JButton("Обновить");
         refreshButton.addActionListener(e -> loadParts());
+
+        buttonPanel.add(addButton);
+        buttonPanel.add(editButton);
+        buttonPanel.add(deleteButton);
+        buttonPanel.add(statsButton); // Добавляем кнопку статистики
         buttonPanel.add(refreshButton);
 
-        JButton lowStockButton = new JButton("Низкий запас");
-        lowStockButton.addActionListener(e -> showLowStock());
-        buttonPanel.add(lowStockButton);
-
+        // Расположение компонентов
+        add(searchPanel, BorderLayout.NORTH);
+        add(scrollPane, BorderLayout.CENTER);
         add(buttonPanel, BorderLayout.SOUTH);
     }
 
     private void loadParts() {
-        tableModel.setRowCount(0); // Очищаем таблицу
-
-        List<Part> parts = partDAO.getAllParts();
+        tableModel.setRowCount(0);
+        java.util.List<Part> parts = partDAO.getAllParts();
         for (Part part : parts) {
-            Object[] row = {
+            tableModel.addRow(new Object[]{
                     part.getPartId(),
                     part.getSku(),
                     part.getName(),
-                    part.getPurchasePrice() + " руб.",
-                    part.getSellingPrice() + " руб.",
+                    part.getPurchasePrice(),
+                    part.getSellingPrice(),
                     part.getQuantityInStock(),
                     part.getMinStockLevel(),
                     part.getLocationInStore()
-            };
-            tableModel.addRow(row);
+            });
         }
-
-        // Подсвечиваем строки с низким запасом
-        highlightLowStock();
     }
 
     private void searchParts() {
         String keyword = searchField.getText().trim();
-        if (keyword.isEmpty()) {
-            loadParts();
-            return;
-        }
-
-        tableModel.setRowCount(0);
-        List<Part> parts = partDAO.searchParts(keyword);
-
-        for (Part part : parts) {
-            Object[] row = {
-                    part.getPartId(),
-                    part.getSku(),
-                    part.getName(),
-                    part.getPurchasePrice() + " руб.",
-                    part.getSellingPrice() + " руб.",
-                    part.getQuantityInStock(),
-                    part.getMinStockLevel(),
-                    part.getLocationInStore()
-            };
-            tableModel.addRow(row);
-        }
-
-        highlightLowStock();
-
-        JOptionPane.showMessageDialog(this,
-                "Найдено запчастей: " + parts.size(),
-                "Результаты поиска",
-                JOptionPane.INFORMATION_MESSAGE);
-    }
-
-    private void highlightLowStock() {
-        for (int i = 0; i < tableModel.getRowCount(); i++) {
-            int quantity = (int) tableModel.getValueAt(i, 5);
-            int minStock = (int) tableModel.getValueAt(i, 6);
-
-            if (quantity <= minStock) {
-                partsTable.setRowSelectionInterval(i, i);
-            }
-        }
-    }
-
-    private void showAddDialog() {
-        PartDialog dialog = new PartDialog((Frame) SwingUtilities.getWindowAncestor(this),
-                "Добавить запчасть", null);
-        dialog.setVisible(true);
-
-        if (dialog.isSaved()) {
-            loadParts(); // Обновляем таблицу
-        }
-    }
-
-    private void showEditDialog() {
-        int selectedRow = partsTable.getSelectedRow();
-        if (selectedRow == -1) {
-            JOptionPane.showMessageDialog(this,
-                    "Выберите запчасть для редактирования",
-                    "Внимание",
-                    JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        int partId = (int) tableModel.getValueAt(selectedRow, 0);
-
-        // Здесь нужно получить запчасть по ID из базы данных
-        // Пока используем заглушку
-        JOptionPane.showMessageDialog(this,
-                "Редактирование запчасти ID: " + partId + "\n" +
-                        "Функция в разработке",
-                "Информация",
-                JOptionPane.INFORMATION_MESSAGE);
-    }
-
-    private void deletePart() {
-        int selectedRow = partsTable.getSelectedRow();
-        if (selectedRow == -1) {
-            JOptionPane.showMessageDialog(this,
-                    "Выберите запчасть для удаления",
-                    "Внимание",
-                    JOptionPane.WARNING_MESSAGE);
-            return;
-        }
-
-        int partId = (int) tableModel.getValueAt(selectedRow, 0);
-        String partName = (String) tableModel.getValueAt(selectedRow, 2);
-
-        int confirm = JOptionPane.showConfirmDialog(this,
-                "Удалить запчасть: " + partName + "?\n" +
-                        "ID: " + partId,
-                "Подтверждение удаления",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-
-        if (confirm == JOptionPane.YES_OPTION) {
-            // Здесь должна быть логика удаления из базы данных
-            // partDAO.deletePart(partId);
-
-            tableModel.removeRow(selectedRow);
-            JOptionPane.showMessageDialog(this,
-                    "Запчасть удалена (временно из таблицы)",
-                    "Успешно",
-                    JOptionPane.INFORMATION_MESSAGE);
-        }
-    }
-
-    private void showLowStock() {
-        tableModel.setRowCount(0);
-
-        // Пока заглушка - показываем все запчасти
-        List<Part> parts = partDAO.getAllParts();
-
-        int lowStockCount = 0;
-        for (Part part : parts) {
-            if (part.getQuantityInStock() <= part.getMinStockLevel()) {
-                lowStockCount++;
-                Object[] row = {
+        if (!keyword.isEmpty()) {
+            tableModel.setRowCount(0);
+            java.util.List<Part> parts = partDAO.searchParts(keyword);
+            for (Part part : parts) {
+                tableModel.addRow(new Object[]{
                         part.getPartId(),
                         part.getSku(),
                         part.getName(),
-                        part.getPurchasePrice() + " руб.",
-                        part.getSellingPrice() + " руб.",
+                        part.getPurchasePrice(),
+                        part.getSellingPrice(),
                         part.getQuantityInStock(),
                         part.getMinStockLevel(),
                         part.getLocationInStore()
-                };
-                tableModel.addRow(row);
+                });
             }
-        }
-
-        if (lowStockCount == 0) {
-            JOptionPane.showMessageDialog(this,
-                    "Нет запчастей с низким запасом",
-                    "Информация",
-                    JOptionPane.INFORMATION_MESSAGE);
-            loadParts(); // Возвращаем полный список
         }
     }
 
-    // Внутренний класс для диалога добавления/редактирования
-    private class PartDialog extends JDialog {
-        private JTextField skuField, nameField, descField;
-        private JTextField purchasePriceField, sellingPriceField;
-        private JTextField quantityField, minStockField, locationField;
-        private JComboBox<String> categoryCombo, supplierCombo;
-        private boolean saved = false;
+    private void showAddPartDialog() {
+        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Добавить запчасть", true);
+        dialog.setSize(500, 400);
+        dialog.setLocationRelativeTo(this);
+        dialog.setLayout(new BorderLayout());
 
-        public PartDialog(Frame parent, String title, Part part) {
-            super(parent, title, true);
-            setLayout(new GridBagLayout());
-            GridBagConstraints gbc = new GridBagConstraints();
-            gbc.insets = new Insets(5, 5, 5, 5);
-            gbc.fill = GridBagConstraints.HORIZONTAL;
+        JPanel formPanel = new JPanel(new GridLayout(10, 2, 10, 10));
+        formPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
-            // Поля формы
-            skuField = new JTextField(20);
-            nameField = new JTextField(20);
-            descField = new JTextField(20);
-            purchasePriceField = new JTextField(20);
-            sellingPriceField = new JTextField(20);
-            quantityField = new JTextField(20);
-            minStockField = new JTextField(20);
-            locationField = new JTextField(20);
+        JTextField skuField = new JTextField();
+        JTextField nameField = new JTextField();
+        JTextArea descArea = new JTextArea(3, 20);
+        JScrollPane descScroll = new JScrollPane(descArea);
+        JTextField categoryField = new JTextField();
+        JTextField supplierField = new JTextField();
+        JTextField purchasePriceField = new JTextField();
+        JTextField sellingPriceField = new JTextField();
+        JTextField quantityField = new JTextField();
+        JTextField minStockField = new JTextField();
+        JTextField locationField = new JTextField();
 
-            // Выпадающие списки (пока заглушки)
-            categoryCombo = new JComboBox<>(new String[]{"Тормоза", "Двигатель", "Электрика", "Подвеска", "Кузов"});
-            supplierCombo = new JComboBox<>(new String[]{"AutoParts Supply", "CarTech Components", "MotoMaster Ltd."});
+        formPanel.add(new JLabel("Артикул:"));
+        formPanel.add(skuField);
+        formPanel.add(new JLabel("Название:"));
+        formPanel.add(nameField);
+        formPanel.add(new JLabel("Описание:"));
+        formPanel.add(descScroll);
+        formPanel.add(new JLabel("ID категории:"));
+        formPanel.add(categoryField);
+        formPanel.add(new JLabel("ID поставщика:"));
+        formPanel.add(supplierField);
+        formPanel.add(new JLabel("Цена покупки:"));
+        formPanel.add(purchasePriceField);
+        formPanel.add(new JLabel("Цена продажи:"));
+        formPanel.add(sellingPriceField);
+        formPanel.add(new JLabel("Количество:"));
+        formPanel.add(quantityField);
+        formPanel.add(new JLabel("Мин. запас:"));
+        formPanel.add(minStockField);
+        formPanel.add(new JLabel("Место на складе:"));
+        formPanel.add(locationField);
 
-            // Если редактируем существующую запчасть - заполняем поля
-            if (part != null) {
-                skuField.setText(part.getSku());
-                nameField.setText(part.getName());
-                descField.setText(part.getDescription());
-                purchasePriceField.setText(part.getPurchasePrice().toString());
-                sellingPriceField.setText(part.getSellingPrice().toString());
-                quantityField.setText(String.valueOf(part.getQuantityInStock()));
-                minStockField.setText(String.valueOf(part.getMinStockLevel()));
-                locationField.setText(part.getLocationInStore());
-            }
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton saveButton = new JButton("Сохранить");
+        JButton cancelButton = new JButton("Отмена");
 
-            // Расположение полей на форме
-            int row = 0;
-
-            addField(gbc, "Артикул:", skuField, row++);
-            addField(gbc, "Название:", nameField, row++);
-            addField(gbc, "Описание:", descField, row++);
-            addField(gbc, "Категория:", categoryCombo, row++);
-            addField(gbc, "Поставщик:", supplierCombo, row++);
-            addField(gbc, "Цена покупки:", purchasePriceField, row++);
-            addField(gbc, "Цена продажи:", sellingPriceField, row++);
-            addField(gbc, "Количество:", quantityField, row++);
-            addField(gbc, "Мин. запас:", minStockField, row++);
-            addField(gbc, "Место хранения:", locationField, row++);
-
-            // Кнопки
-            gbc.gridx = 0;
-            gbc.gridy = row;
-            gbc.gridwidth = 2;
-            gbc.fill = GridBagConstraints.NONE;
-            gbc.anchor = GridBagConstraints.CENTER;
-
-            JPanel buttonPanel = new JPanel();
-            JButton saveButton = new JButton("Сохранить");
-            JButton cancelButton = new JButton("Отмена");
-
-            saveButton.addActionListener(e -> {
-                if (validateInput()) {
-                    saved = true;
-                    dispose();
-
-                    // Здесь должна быть логика сохранения в БД
-                    JOptionPane.showMessageDialog(PartDialog.this,
-                            "Запчасть сохранена (временно)",
-                            "Успешно",
-                            JOptionPane.INFORMATION_MESSAGE);
-                }
-            });
-
-            cancelButton.addActionListener(e -> dispose());
-
-            buttonPanel.add(saveButton);
-            buttonPanel.add(cancelButton);
-            add(buttonPanel, gbc);
-
-            pack();
-            setLocationRelativeTo(parent);
-        }
-
-        private void addField(GridBagConstraints gbc, String label, JComponent field, int row) {
-            gbc.gridx = 0;
-            gbc.gridy = row;
-            gbc.gridwidth = 1;
-            add(new JLabel(label), gbc);
-
-            gbc.gridx = 1;
-            gbc.gridwidth = 2;
-            add(field, gbc);
-        }
-
-        private boolean validateInput() {
+        saveButton.addActionListener(e -> {
             try {
-                // Проверяем обязательные поля
-                if (skuField.getText().trim().isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Введите артикул", "Ошибка", JOptionPane.ERROR_MESSAGE);
-                    return false;
+                Part part = new Part();
+                part.setSku(skuField.getText());
+                part.setName(nameField.getText());
+                part.setDescription(descArea.getText());
+                part.setCategoryId(Integer.parseInt(categoryField.getText()));
+                part.setSupplierId(Integer.parseInt(supplierField.getText()));
+                part.setPurchasePrice(new BigDecimal(purchasePriceField.getText()));
+                part.setSellingPrice(new BigDecimal(sellingPriceField.getText()));
+                part.setQuantityInStock(Integer.parseInt(quantityField.getText()));
+                part.setMinStockLevel(Integer.parseInt(minStockField.getText()));
+                part.setLocationInStore(locationField.getText());
+
+                if (partDAO.addPart(part)) {
+                    JOptionPane.showMessageDialog(dialog, "Запчасть добавлена успешно!");
+                    dialog.dispose();
+                    loadParts();
                 }
-
-                if (nameField.getText().trim().isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "Введите название", "Ошибка", JOptionPane.ERROR_MESSAGE);
-                    return false;
-                }
-
-                // Проверяем числовые поля
-                new BigDecimal(purchasePriceField.getText());
-                new BigDecimal(sellingPriceField.getText());
-                Integer.parseInt(quantityField.getText());
-                Integer.parseInt(minStockField.getText());
-
-                return true;
-
-            } catch (NumberFormatException e) {
-                JOptionPane.showMessageDialog(this,
-                        "Некорректные числовые значения",
-                        "Ошибка",
-                        JOptionPane.ERROR_MESSAGE);
-                return false;
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dialog, "Ошибка: " + ex.getMessage(), "Ошибка", JOptionPane.ERROR_MESSAGE);
             }
-        }
+        });
 
-        public boolean isSaved() {
-            return saved;
+        cancelButton.addActionListener(e -> dialog.dispose());
+
+        buttonPanel.add(saveButton);
+        buttonPanel.add(cancelButton);
+
+        dialog.add(formPanel, BorderLayout.CENTER);
+        dialog.add(buttonPanel, BorderLayout.SOUTH);
+        dialog.setVisible(true);
+    }
+
+    private void editSelectedPart() {
+        int selectedRow = partsTable.getSelectedRow();
+        if (selectedRow >= 0) {
+            int partId = (int) tableModel.getValueAt(selectedRow, 0);
+            Part part = partDAO.getPartById(partId);
+            if (part != null) {
+                showEditPartDialog(part);
+            }
+        } else {
+            JOptionPane.showMessageDialog(this, "Выберите запчасть для редактирования");
         }
+    }
+
+    private void showEditPartDialog(Part part) {
+        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Редактировать запчасть", true);
+        dialog.setSize(500, 400);
+        dialog.setLocationRelativeTo(this);
+        dialog.setLayout(new BorderLayout());
+
+        JPanel formPanel = new JPanel(new GridLayout(10, 2, 10, 10));
+        formPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        JTextField skuField = new JTextField(part.getSku());
+        JTextField nameField = new JTextField(part.getName());
+        JTextArea descArea = new JTextArea(part.getDescription(), 3, 20);
+        JScrollPane descScroll = new JScrollPane(descArea);
+        JTextField categoryField = new JTextField(String.valueOf(part.getCategoryId()));
+        JTextField supplierField = new JTextField(String.valueOf(part.getSupplierId()));
+        JTextField purchasePriceField = new JTextField(part.getPurchasePrice().toString());
+        JTextField sellingPriceField = new JTextField(part.getSellingPrice().toString());
+        JTextField quantityField = new JTextField(String.valueOf(part.getQuantityInStock()));
+        JTextField minStockField = new JTextField(String.valueOf(part.getMinStockLevel()));
+        JTextField locationField = new JTextField(part.getLocationInStore());
+
+        formPanel.add(new JLabel("Артикул:"));
+        formPanel.add(skuField);
+        formPanel.add(new JLabel("Название:"));
+        formPanel.add(nameField);
+        formPanel.add(new JLabel("Описание:"));
+        formPanel.add(descScroll);
+        formPanel.add(new JLabel("ID категории:"));
+        formPanel.add(categoryField);
+        formPanel.add(new JLabel("ID поставщика:"));
+        formPanel.add(supplierField);
+        formPanel.add(new JLabel("Цена покупки:"));
+        formPanel.add(purchasePriceField);
+        formPanel.add(new JLabel("Цена продажи:"));
+        formPanel.add(sellingPriceField);
+        formPanel.add(new JLabel("Количество:"));
+        formPanel.add(quantityField);
+        formPanel.add(new JLabel("Мин. запас:"));
+        formPanel.add(minStockField);
+        formPanel.add(new JLabel("Место на складе:"));
+        formPanel.add(locationField);
+
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JButton saveButton = new JButton("Сохранить");
+        JButton cancelButton = new JButton("Отмена");
+
+        saveButton.addActionListener(e -> {
+            try {
+                part.setSku(skuField.getText());
+                part.setName(nameField.getText());
+                part.setDescription(descArea.getText());
+                part.setCategoryId(Integer.parseInt(categoryField.getText()));
+                part.setSupplierId(Integer.parseInt(supplierField.getText()));
+                part.setPurchasePrice(new BigDecimal(purchasePriceField.getText()));
+                part.setSellingPrice(new BigDecimal(sellingPriceField.getText()));
+                part.setQuantityInStock(Integer.parseInt(quantityField.getText()));
+                part.setMinStockLevel(Integer.parseInt(minStockField.getText()));
+                part.setLocationInStore(locationField.getText());
+
+                if (partDAO.updatePart(part)) {
+                    JOptionPane.showMessageDialog(dialog, "Запчасть обновлена успешно!");
+                    dialog.dispose();
+                    loadParts();
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(dialog, "Ошибка: " + ex.getMessage(), "Ошибка", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        cancelButton.addActionListener(e -> dialog.dispose());
+
+        buttonPanel.add(saveButton);
+        buttonPanel.add(cancelButton);
+
+        dialog.add(formPanel, BorderLayout.CENTER);
+        dialog.add(buttonPanel, BorderLayout.SOUTH);
+        dialog.setVisible(true);
+    }
+
+    private void deleteSelectedPart() {
+        int selectedRow = partsTable.getSelectedRow();
+        if (selectedRow >= 0) {
+            int partId = (int) tableModel.getValueAt(selectedRow, 0);
+            String partName = (String) tableModel.getValueAt(selectedRow, 2);
+
+            int confirm = JOptionPane.showConfirmDialog(this,
+                    "Вы уверены, что хотите удалить запчасть: " + partName + "?",
+                    "Подтверждение удаления",
+                    JOptionPane.YES_NO_OPTION);
+
+            if (confirm == JOptionPane.YES_OPTION) {
+                if (partDAO.deletePart(partId)) {
+                    JOptionPane.showMessageDialog(this, "Запчасть удалена успешно!");
+                    loadParts();
+                } else {
+                    JOptionPane.showMessageDialog(this, "Не удалось удалить запчасть. Возможно, есть связанные заказы.",
+                            "Ошибка", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        } else {
+            JOptionPane.showMessageDialog(this, "Выберите запчасть для удаления");
+        }
+    }
+
+    // НОВЫЙ МЕТОД: Показать статистику запчасти
+    private void showPartStatistics(int partId) {
+        JDialog dialog = new JDialog((Frame) SwingUtilities.getWindowAncestor(this), "Статистика запчасти", true);
+        dialog.setSize(900, 700);
+        dialog.setLocationRelativeTo(this);
+
+        PartDetailStatisticsPanel statsPanel = new PartDetailStatisticsPanel(partId);
+        dialog.add(statsPanel);
+        dialog.setVisible(true);
     }
 }
