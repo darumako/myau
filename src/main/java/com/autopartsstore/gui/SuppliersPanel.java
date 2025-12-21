@@ -28,6 +28,8 @@ public class SuppliersPanel extends JPanel {
     private final Color BACKGROUND_MEDIUM = new Color(230, 240, 250);
     private final Color HIGHLIGHT_COLOR = new Color(200, 220, 240);  // Light blue
     private final Color ERROR_COLOR = new Color(180, 80, 80);        // Красный для удаления
+    private final Color SUCCESS_COLOR = new Color(60, 179, 113);     // SeaGreen для успешных операций
+    private final Color INFO_COLOR = new Color(70, 130, 180);        // SteelBlue для информации
 
     public SuppliersPanel() {
         supplierDAO = new SupplierDAO();
@@ -49,13 +51,17 @@ public class SuppliersPanel extends JPanel {
         searchPanel.add(new JLabel("Поиск поставщика:"));
 
         searchField = new JTextField(20);
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(PRIMARY_COLOR, 1),
+                BorderFactory.createEmptyBorder(5, 5, 5, 5)
+        ));
         searchPanel.add(searchField);
 
-        JButton searchButton = new JButton("Найти");
+        JButton searchButton = createStyledButton("Найти", PRIMARY_COLOR);
         searchButton.addActionListener(e -> searchSuppliers());
         searchPanel.add(searchButton);
 
-        JButton clearButton = new JButton("Очистить");
+        JButton clearButton = createStyledButton("Очистить", SECONDARY_COLOR);
         clearButton.addActionListener(e -> {
             searchField.setText("");
             loadSuppliers();
@@ -67,6 +73,7 @@ public class SuppliersPanel extends JPanel {
         // Статус
         statusLabel = new JLabel(" Готов");
         statusLabel.setFont(new Font("Arial", Font.PLAIN, 12));
+        statusLabel.setForeground(SECONDARY_COLOR);
         topPanel.add(statusLabel, BorderLayout.EAST);
 
         add(topPanel, BorderLayout.NORTH);
@@ -234,33 +241,27 @@ public class SuppliersPanel extends JPanel {
         ));
 
         // Кнопка добавления
-        JButton addButton = new JButton("➕ Добавить");
+        JButton addButton = createStyledButton("Добавить", SUCCESS_COLOR);
         addButton.addActionListener(e -> showAddDialog());
         buttonPanel.add(addButton);
 
-
         // Кнопка редактирования
-        JButton editButton = new JButton("✏️ Редактировать");
+        JButton editButton = createStyledButton("️Редактировать", PRIMARY_COLOR);
         editButton.addActionListener(e -> showEditDialog());
         buttonPanel.add(editButton);
 
         // КНОПКА УДАЛЕНИЯ
-        JButton deleteButton = new JButton("X Удалить");
-        deleteButton.setFont(new Font("Arial", Font.PLAIN, 12));
-        deleteButton.setForeground(Color.black);
-        deleteButton.setBackground(ERROR_COLOR);
+        JButton deleteButton = createStyledButton("Удалить", ERROR_COLOR);
         deleteButton.addActionListener(e -> deleteSelectedSupplier());
         buttonPanel.add(deleteButton);
 
         // Кнопка обновления
-        JButton refreshButton = new JButton("🔄 Обновить");
-        refreshButton.setFont(new Font("Arial", Font.PLAIN, 12));
+        JButton refreshButton = createStyledButton("Обновить", SECONDARY_COLOR);
         refreshButton.addActionListener(e -> loadSuppliers());
         buttonPanel.add(refreshButton);
 
         // Кнопка информации
-        JButton infoButton = new JButton("ℹ️ Информация");
-        infoButton.setFont(new Font("Arial", Font.PLAIN, 12));
+        JButton infoButton = createStyledButton("Информация", INFO_COLOR);
         infoButton.addActionListener(e -> showSupplierInfo());
         buttonPanel.add(infoButton);
 
@@ -280,30 +281,58 @@ public class SuppliersPanel extends JPanel {
         });
     }
 
+    // Метод для создания стилизованных кнопок с черным текстом
+    private JButton createStyledButton(String text, Color bgColor) {
+        JButton button = new JButton(text);
+        button.setFont(new Font("Arial", Font.BOLD, 12));
+        button.setBackground(bgColor);
+        button.setForeground(Color.BLACK); // ЧЕРНЫЙ ТЕКСТ вместо белого
+        button.setFocusPainted(false);
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(bgColor.darker(), 1),
+                BorderFactory.createEmptyBorder(8, 15, 8, 15)
+        ));
+        button.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+        // Эффект при наведении
+        button.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent evt) {
+                button.setBackground(bgColor.brighter());
+                button.setForeground(Color.BLACK); // Черный текст сохраняется при наведении
+            }
+            public void mouseExited(java.awt.event.MouseEvent evt) {
+                button.setBackground(bgColor);
+                button.setForeground(Color.BLACK); // Черный текст сохраняется
+            }
+        });
+
+        return button;
+    }
+
     private void createContextMenu() {
         JPopupMenu contextMenu = new JPopupMenu();
 
-        JMenuItem addItem = new JMenuItem("Добавить поставщика");
+        JMenuItem addItem = new JMenuItem("➕ Добавить поставщика");
         addItem.addActionListener(e -> showAddDialog());
         contextMenu.add(addItem);
 
-        JMenuItem editItem = new JMenuItem("Редактировать");
+        JMenuItem editItem = new JMenuItem("✏️ Редактировать");
         editItem.addActionListener(e -> showEditDialog());
         contextMenu.add(editItem);
 
-        JMenuItem deleteItem = new JMenuItem("Удалить");
+        JMenuItem deleteItem = new JMenuItem("X Удалить");
         deleteItem.addActionListener(e -> deleteSelectedSupplier());
         contextMenu.add(deleteItem);
 
         contextMenu.addSeparator();
 
-        JMenuItem infoItem = new JMenuItem("Подробная информация");
+        JMenuItem infoItem = new JMenuItem("ℹ️ Подробная информация");
         infoItem.addActionListener(e -> showSupplierInfo());
         contextMenu.add(infoItem);
 
         contextMenu.addSeparator();
 
-        JMenuItem refreshItem = new JMenuItem("Обновить список");
+        JMenuItem refreshItem = new JMenuItem("🔄 Обновить список");
         refreshItem.addActionListener(e -> loadSuppliers());
         contextMenu.add(refreshItem);
 
@@ -585,8 +614,8 @@ public class SuppliersPanel extends JPanel {
             JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
             buttonPanel.setBackground(BACKGROUND_LIGHT);
 
-            JButton saveButton = new JButton("💾 Сохранить");
-            JButton cancelButton = new JButton("❌ Отмена");
+            JButton saveButton = createStyledButton("💾 Сохранить", SUCCESS_COLOR);
+            JButton cancelButton = createStyledButton("❌ Отмена", ERROR_COLOR);
 
             saveButton.addActionListener(e -> {
                 if (validateInput()) {
@@ -607,6 +636,7 @@ public class SuppliersPanel extends JPanel {
             JLabel hintLabel = new JLabel("* - обязательные поля");
             hintLabel.setFont(new Font("Arial", Font.ITALIC, 10));
             hintLabel.setHorizontalAlignment(SwingConstants.RIGHT);
+            hintLabel.setForeground(SECONDARY_COLOR);
             add(hintLabel, BorderLayout.NORTH);
 
             pack();
@@ -621,7 +651,9 @@ public class SuppliersPanel extends JPanel {
             gbc.gridwidth = 1;
             gbc.fill = GridBagConstraints.HORIZONTAL;
             gbc.weighty = 0;
-            panel.add(new JLabel(label), gbc);
+            JLabel lbl = new JLabel(label);
+            lbl.setFont(new Font("Arial", Font.PLAIN, 12));
+            panel.add(lbl, gbc);
 
             gbc.gridx = 1;
             gbc.gridwidth = 2;
